@@ -215,10 +215,36 @@ final class TimerModel: ObservableObject {
         Store.save(segments, as: "segments.json")
         Store.save(config, as: "config.json")
         Store.save(reviews, as: "reviews.json")
+        Sync.shared.changed()
     }
     /// Called by the settings window after every change.
     func configChanged() {
         Day.boundaryHour = config.dayBoundaryHour
         Store.save(config, as: "config.json")
+        Sync.shared.changed()
+    }
+
+    /// When another device last started, paused or stopped the timer.
+    private(set) var changedElsewhere = Date.distantPast
+
+    /// What Sync got from the server. Saved, but not sent back.
+    func takeFromServer(segments new: [Segment], reviews newReviews: [String: Review], config newConfig: Config) {
+        if new != segments {
+            func live(_ s: Segment?) -> [String] { s.map { [$0.id, "\($0.isPaused)", "\($0.pauses.count)"] } ?? [] }
+            let before = live(running)
+            segments = new
+            if live(running) != before {
+                changedElsewhere = Date()
+                startNudge = nil
+            }
+        }
+        if newReviews != reviews { reviews = newReviews }
+        var c = newConfig
+        // The menu offers what was tracked last, wherever that was.
+        if let last = segments.last { c.lastActivity = last.activity; c.lastCategory = last.category }
+        if c != config { config = c; Day.boundaryHour = c.dayBoundaryHour }
+        Store.save(segments, as: "segments.json")
+        Store.save(config, as: "config.json")
+        Store.save(reviews, as: "reviews.json")
     }
 }

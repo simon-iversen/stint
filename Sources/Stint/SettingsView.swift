@@ -12,6 +12,7 @@ struct SettingsView: View {
                 lists.tabItem { Text("Activities") }
                 TimerSettings(config: $model.config).tabItem { Text("Timer") }
                 ReminderSettings(config: $model.config).tabItem { Text("Reminders") }
+                SyncSettings().tabItem { Text("Sync") }
             }
             Text("Changes are saved as you type.").font(.caption).foregroundStyle(.secondary)
         }
@@ -98,6 +99,44 @@ struct TimerSettings: View {
                 Toggle("Short breaks count as work (up to \(config.shortBreakMaxMinutes) min)", isOn: $config.shortBreaksCountAsWork)
             }
         }.formStyle(.grouped)
+    }
+}
+
+struct SyncSettings: View {
+    @ObservedObject private var sync = Sync.shared
+    @State private var code = ""
+    @State private var connecting = false
+
+    var body: some View {
+        Form {
+            Section("Use the timer from other devices") {
+                if sync.isOn {
+                    LabeledContent("Server", value: sync.host)
+                    LabeledContent("Status", value: status)
+                    Button("Disconnect") { sync.disconnect() }
+                    Text("Your hours stay both here and on the server.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Connect a Stint server to start and stop the same timer from its web page. Your hours, activities and settings are then stored on that server too. Paste the code from the web page.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    TextField("Code", text: $code, prompt: Text("https://…"))
+                    Button("Connect") {
+                        guard let c = Sync.Connection(code: code) else { return }
+                        connecting = true
+                        Task { await sync.connect(c); connecting = false; code = "" }
+                    }
+                    .disabled(connecting || Sync.Connection(code: code) == nil)
+                }
+            }
+        }.formStyle(.grouped)
+    }
+
+    private var status: String {
+        switch sync.status {
+        case .off: return "Connecting…"
+        case .ok(let t): return "In sync at \(Fmt.time.string(from: t))"
+        case .offline: return "Offline. Changes are sent later."
+        case .problem(let why): return why
+        }
     }
 }
 

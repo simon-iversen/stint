@@ -5,7 +5,8 @@ copy the hours into your timesheet at the end of the day, week or month.
 
 <img src="docs/menu.png" width="300" alt="The Stint menu with the timer running"> <img src="docs/report.png" width="420" alt="The hours report for a week">
 
-Everything stays on your Mac. There is no account, and Stint never sends anything anywhere.
+Everything stays on your Mac. There is no account, and Stint sends nothing anywhere unless you
+connect it to a [server](#use-the-timer-from-other-devices).
 
 ## Install
 
@@ -45,6 +46,15 @@ you to start it when you open a work app. Both are under ⚙ → **Settings → 
 
 Your hours are in `~/Library/Application Support/Stint` (⚙ → **Show data folder**). Copy that
 folder to back them up or move to a new Mac. Delete it, and the app, to remove Stint completely.
+
+## Use the timer from other devices
+
+Optional. Stint can follow a timer on a server, so you can also start and stop it from a web page
+and it keeps running with the Mac closed: ⚙ → **Settings → Sync**, and paste the code the server
+gives you. Your hours, activities and settings are then stored on that server too. Offline changes
+are sent when you're back online. Pomodoro and day plans still run on the Mac.
+
+There is no public server. To run your own, answer the requests in `Sources/Stint/Sync.swift`.
 
 ## Build it yourself
 

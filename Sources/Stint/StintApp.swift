@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.setActivationPolicy(.accessory)
-        Task { @MainActor in Nudger.shared.start(); _ = PlanRunner.shared }
+        Task { @MainActor in Sync.shared.start(); Nudger.shared.start(); _ = PlanRunner.shared }
     }
 
     /// Opening the app while it is already running (Spotlight, Finder) doesn't start a second
