@@ -87,7 +87,7 @@ final class Nudger: NSObject, UNUserNotificationCenterDelegate {
             if awayStart == nil, idle >= Double(cfg.awayMinutes * 60) {
                 awayStart = Date().addingTimeInterval(-idle); awayAsked = false
             } else if let since = awayStart, idle < tick, !awayAsked {
-                askAboutAway(since: since)
+                Task { await askAboutAway(since: since) }
             }
         } else if model.isPaused {
             // Paused: the clock is frozen, so away time can't leak in. Watch instead for
@@ -142,13 +142,16 @@ final class Nudger: NSObject, UNUserNotificationCenterDelegate {
             guard let since = self.awayStart else { return }
             let gap = Date().timeIntervalSince(since)
             if gap < Double(self.model.config.awayMinutes * 60) { self.awayStart = nil; return }
-            if !self.awayAsked { self.askAboutAway(since: since) }
+            if !self.awayAsked { await self.askAboutAway(since: since) }
         }
     }
 
-    private func askAboutAway(since: Date) {
+    private func askAboutAway(since: Date) async {
         awayAsked = true
-        guard let r = model.running else { awayStart = nil; return }
+        // The timer may have been used from the web page while this Mac was away. Then the time is
+        // already right, and there is nothing to ask.
+        await Sync.shared.catchUp(atMost: 8)
+        guard let r = model.running, r.isActive, model.changedElsewhere < since else { awayStart = nil; return }
         let gap = Date().timeIntervalSince(since)
         let alert = NSAlert()
         alert.messageText = "Away for \(Fmt.hm(gap))"

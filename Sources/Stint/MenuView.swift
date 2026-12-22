@@ -7,6 +7,7 @@ import ApplicationServices
 struct MenuView: View {
     @EnvironmentObject var model: TimerModel
     @ObservedObject private var plan = PlanRunner.shared
+    @ObservedObject private var sync = Sync.shared
     @Environment(\.openWindow) private var openWindow
     @State private var activity = ""
     @State private var category = ""
@@ -16,6 +17,7 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            syncProblem
             pickers
             startStop
             forgotRow
@@ -27,7 +29,7 @@ struct MenuView: View {
         }
         .padding(14)
         .frame(width: 340)
-        .onAppear(perform: syncFromModel)
+        .onAppear { syncFromModel(); Sync.shared.now() }
         .onChange(of: model.running?.id) { _ in syncFromModel() }
         .onChange(of: model.config.activities) { _ in syncFromModel() }
         .onChange(of: model.config.categories) { _ in syncFromModel() }
@@ -67,6 +69,19 @@ struct MenuView: View {
                 Text("Not tracking").font(.headline)
                 Text("\(Fmt.hm(model.trackedToday)) tracked today").font(.caption).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// Only when something is wrong: a menu that says "in sync" all day is noise.
+    @ViewBuilder private var syncProblem: some View {
+        switch sync.status {
+        case .off, .ok: EmptyView()
+        case .offline:
+            Label("Can't reach \(sync.host). Changes are sent when you're back online.", systemImage: "wifi.slash")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .problem(let why):
+            Label("Not syncing: \(why)", systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -83,7 +83,7 @@ struct Entry: Codable, Identifiable, Equatable {
 }
 
 /// The reviewed/edited version of a day, kept so reopening the review keeps your edits.
-struct Review: Codable {
+struct Review: Codable, Equatable {
     var entries: [Entry]
     var editedAt: Date? = nil
     var loggedAt: Date? = nil
@@ -182,6 +182,12 @@ enum Store {
             return def
         }
     }
+
+    /// The same JSON the files hold, as an object to put in a request.
+    static func json<T: Encodable>(_ value: T) -> Any? {
+        (try? encoder.encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+    }
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T { try decoder.decode(type, from: data) }
 
     static func save<T: Encodable>(_ value: T, as name: String) {
         do { try encoder.encode(value).write(to: url(name), options: .atomic) }

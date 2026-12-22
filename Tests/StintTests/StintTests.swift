@@ -92,6 +92,93 @@ final class StintTests: XCTestCase {
 
     func testNameListDropsBlanksAndRepeats() { XCTAssertEqual(NameList.clean([" A ", "", "A", "B"]), ["A", "B"]) }
 
+    func testSyncCode() {
+        XCTAssertEqual(Sync.Connection(code: " https://a.example/api/stint#stint_x \n")?.token, "stint_x")
+        XCTAssertNotNil(Sync.Connection(code: "http://localhost:8790/api/stint#dev"))
+        for bad in ["", "https://a.example/api", "https://a.example/api#", "http://a.example/api#x", "ftp://a.example#x"] {
+            XCTAssertNil(Sync.Connection(code: bad), bad)
+        }
+    }
+
+    /// STINT_SYNC_TEST=<code of an empty test server> runs the Mac side against a real server,
+    /// with `other` playing the web page.
+    func testSyncAgainstServer() async throws {
+        guard let code = ProcessInfo.processInfo.environment["STINT_SYNC_TEST"] else { throw XCTSkip("STINT_SYNC_TEST not set") }
+        let c = Sync.Connection(code: code)!, sync = Sync.shared
+        @discardableResult func other(_ body: [String: Any]) async throws -> [String: Any] {
+            var r = URLRequest(url: c.url); r.httpMethod = "POST"
+            r.setValue("Bearer \(c.token)", forHTTPHeaderField: "Authorization")
+            r.httpBody = try JSONSerialization.data(withJSONObject: body.merging(["action": "view"]) { a, _ in a })
+            return try JSONSerialization.jsonObject(with: try await URLSession.shared.data(for: r).0) as! [String: Any]
+        }
+        func settle() async { sync.now(); await sync.finished() }
+        func onServer() async throws -> [[String: Any]] { try await other([:])["segments"] as! [[String: Any]] }
+
+        // Existing history and settings go up, in more than one batch.
+        model.config.activities = ["Client A", "Client B"]
+        insert((0..<450).map { seg(at(-2, 0).addingTimeInterval(Double($0) * 180), at(-2, 0).addingTimeInterval(Double($0) * 180 + 120), "Client A", "Billable") })
+        model.saveReview(Review(entries: [Entry(activity: "Client A", category: "Billable", hours: 3)], editedAt: Date()), for: at(-2, 12))
+        await sync.connect(c)
+        await settle()
+        var there = try await onServer()
+        XCTAssertEqual(there.count, 450)
+        let settings = try await other([:])["config"] as! [String: Any]
+        XCTAssertEqual(settings["activities"] as! [String], ["Client A", "Client B"])
+        XCTAssertEqual(model.segments.count, 450)
+
+        // Started on the Mac, paused and stopped elsewhere.
+        model.start(activity: "Client B", category: "Internal", at: Date().addingTimeInterval(-3600))
+        await settle()
+        let id = model.running!.id
+        try await other(["op": "pause", "expect": id])
+        await settle()
+        XCTAssertTrue(model.isPaused)
+        XCTAssertGreaterThan(model.changedElsewhere, Date().addingTimeInterval(-60))
+        // The Mac hasn't heard about the stop when it presses Resume: the stop stands.
+        try await other(["op": "stop", "expect": id])
+        model.resume()
+        await settle()
+        XCTAssertFalse(model.isRunning)
+
+        // Started elsewhere, commented and stopped on the Mac.
+        try await other(["op": "start", "expect": NSNull(), "activity": "Client A", "category": "Billable",
+                         "at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(-600))])
+        await settle()
+        XCTAssertEqual(model.running?.activity, "Client A")
+        XCTAssertEqual(model.config.lastActivity, "Client A")
+        model.updateRunning { $0.comment = "æøå" }
+        // A change made while a request is under way isn't lost.
+        sync.now(); await Task.yield(); model.updateRunning { $0.comment = "æøå 2" }
+        await sync.finished(); await settle()
+        there = try await onServer()
+        XCTAssertEqual(there.last?["comment"] as? String, "æøå 2")
+        model.stop(); model.delete(segmentId: model.segments.first!.id)
+        await settle()
+        there = try await onServer()
+        XCTAssertFalse(there.contains { $0["end"] == nil })
+        XCTAssertEqual(there.count, model.segments.count)
+
+        // A new Mac gets everything, and its own default settings don't replace the real ones.
+        let all = model.segments, days = model.reviews
+        sync.disconnect()
+        for s in model.segments { model.delete(segmentId: s.id) }
+        for k in model.reviews.keys { model.resetReview(for: Day.formatter.date(from: k)!.addingTimeInterval(12 * 3600)) }
+        model.config = Config()
+        await sync.connect(c); await settle()
+        XCTAssertEqual(model.segments, all)
+        XCTAssertEqual(model.reviews, days)
+        XCTAssertEqual(model.config.activities, ["Client A", "Client B"])
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: Store.url("sync.json").path)[.posixPermissions] as? Int, 0o600)
+
+        // In step: nothing more to send, and the revision stands still.
+        let rev = try await other([:])["rev"] as! Int
+        await settle()
+        let after = try await other([:])["rev"] as! Int
+        XCTAssertEqual(rev, after)
+        sync.disconnect()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Store.url("sync.json").path))
+    }
+
     /// STINT_SNAPSHOTS=<folder> writes a picture of every window there.
     func testSnapshots() throws {
         guard let out = ProcessInfo.processInfo.environment["STINT_SNAPSHOTS"] else { throw XCTSkip("STINT_SNAPSHOTS not set") }
@@ -120,6 +207,7 @@ final class StintTests: XCTestCase {
         try shot("settings", SettingsView(), 560, 600)
         try shot("settings-timer", TimerSettings(config: .constant(model.config)), 560, 440)
         try shot("settings-reminders", ReminderSettings(config: .constant(model.config)), 560, 440)
+        try shot("settings-sync", SyncSettings(), 560, 300)
         try shot("plan", PlanView(), 700, 420)
     }
 
